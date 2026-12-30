@@ -1,0 +1,1056 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>RageBait Simulator</title>
+    <!-- Tailwind CSS -->
+        <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
+    <style>
+        html, body {
+            margin: 0;
+            padding: 0;
+            position: fixed;
+            inset: 0;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            background: #0e0e10;
+            color: #efeff1;
+            font-family: 'Inter', system-ui, sans-serif;
+            -webkit-user-select: none;
+            user-select: none;
+        }
+        .font-mono-tech {
+            font-family: 'JetBrains Mono', monospace;
+        }
+        .chat-scroll::-webkit-scrollbar {
+            width: 5px;
+        }
+        .chat-scroll::-webkit-scrollbar-thumb {
+            background: #3a3a44;
+            border-radius: 999px;
+        }
+        @keyframes streamShake {
+            0%, 100% { transform: translate(0, 0); }
+            20% { transform: translate(-5px, 3px); }
+            40% { transform: translate(5px, -3px); }
+            60% { transform: translate(-4px, -2px); }
+            80% { transform: translate(4px, 2px); }
+        }
+        .shake {
+            animation: streamShake 0.35s ease-in-out;
+        }
+        @keyframes pulseLive {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.5; }
+        }
+        .live-dot {
+            animation: pulseLive 1.4s infinite;
+        }
+        @keyframes floatBob {
+            0%, 100% { transform: translateY(0px); }
+            50% { transform: translateY(-4px); }
+        }
+        .bob {
+            animation: floatBob 2.2s ease-in-out infinite;
+        }
+        input[type="text"] {
+            user-select: text;
+            -webkit-user-select: text;
+        }
+    </style>
+</head>
+<body class="flex flex-col">
+
+    <!-- Top Navbar -->
+    <header class="shrink-0 flex items-center justify-between px-3 py-2 bg-[#18181b] border-b border-[#26262c]">
+        <div class="flex items-center gap-2.5">
+            <span class="px-2 py-0.5 rounded bg-rose-600 text-[10px] font-bold uppercase tracking-wider text-white flex items-center gap-1.5">
+                <span class="live-dot h-1.5 w-1.5 rounded-full bg-white"></span>LIVE
+            </span>
+            <h1 class="text-sm font-bold tracking-tight text-white">RageBait Simulator</h1>
+        </div>
+
+        <div class="flex items-center gap-3 text-xs">
+            <select id="difficulty-select" class="bg-[#0e0e10] border border-[#2f2f35] text-slate-200 text-[11px] font-semibold rounded-md px-2 py-1 outline-none focus:border-purple-500 cursor-pointer" title="Streamer Temper">
+                <option value="bad">Bad Temper</option>
+                <option value="mid">Mid Temper</option>
+                <option value="normal" selected>Normal</option>
+                <option value="chill">Chill</option>
+                <option value="zen">Zen Chill</option>
+                <option value="peacemaker">Ultimate Peacemaker</option>
+            </select>
+            <div class="hidden sm:flex items-center gap-1.5 text-slate-300 font-mono-tech">
+                <span>PB:</span>
+                <span id="pb-val" class="text-amber-400 font-bold">--</span>
+                <span>msgs</span>
+            </div>
+            <div class="flex items-center gap-1.5 bg-[#0e0e10] border border-[#2f2f35] px-2.5 py-1 rounded-full font-mono-tech">
+                <span class="text-slate-400">MSGS</span>
+                <span id="msg-count" class="text-white font-bold">0</span>
+            </div>
+            <button id="btn-sound" class="px-2 py-1 rounded bg-[#26262c] hover:bg-[#32323a] text-xs font-bold" title="Toggle Sound">
+                🔊
+            </button>
+        </div>
+    </header>
+
+    <!-- Main Split Layout: Stream (Left) + Chat (Right) -->
+    <main class="flex-1 min-h-0 flex flex-col md:flex-row overflow-hidden">
+
+        <!-- LEFT: Fake Livestream Area -->
+        <section class="flex flex-col flex-1 min-h-0 bg-[#0e0e10] border-b md:border-b-0 md:border-r border-[#26262c]">
+            <!-- Stream Video Viewport -->
+            <div id="stream-box" class="relative flex-1 min-h-[210px] bg-gradient-to-b from-[#1a1829] via-[#11131e] to-[#0a0c12] flex items-center justify-center overflow-hidden">
+
+                <!-- Live Animated Gameplay Canvas (Full Stream) -->
+                <canvas id="game-canvas" class="absolute inset-0 w-full h-full block"></canvas>
+
+                <!-- Subtle bottom vignette so HUD & facecam pop -->
+                <div class="absolute inset-0 pointer-events-none bg-gradient-to-t from-black/45 via-transparent to-black/25"></div>
+
+                <!-- Top-left Stream Stats Overlay -->
+                <div class="absolute top-3 left-3 flex items-center gap-2 z-10">
+                    <div class="bg-black/70 border border-white/10 rounded px-2 py-0.5 text-[11px] font-mono-tech flex items-center gap-1.5">
+                        <span class="text-rose-500">●</span>
+                        <span id="viewer-count">1,248</span>
+                    </div>
+                    <div id="mood-badge" class="bg-emerald-500/20 border border-emerald-500/40 text-emerald-300 rounded px-2 py-0.5 text-[11px] font-bold uppercase">
+                        Chill
+                    </div>
+                </div>
+
+                <!-- Top-right Rage Meter Overlay -->
+                <div class="absolute top-3 right-3 z-10 bg-black/75 border border-white/10 rounded-lg px-2.5 py-1.5 flex items-center gap-2">
+                    <span class="text-[10px] font-mono-tech font-bold text-rose-400">RAGE</span>
+                    <div class="w-20 sm:w-28 h-2.5 bg-slate-800 rounded-full overflow-hidden">
+                        <div id="rage-fill" class="h-full bg-gradient-to-r from-emerald-400 via-amber-400 to-rose-600 transition-all duration-300" style="width: 8%"></div>
+                    </div>
+                    <span id="rage-pct" class="text-[10px] font-mono-tech text-white w-7 text-right">8%</span>
+                </div>
+
+                <!-- Streamer Speech Bubble -->
+                <div id="speech-bubble" class="absolute top-14 left-1/2 -translate-x-1/2 z-20 max-w-[85%] bg-white text-slate-900 font-bold text-xs sm:text-sm px-4 py-2 rounded-2xl shadow-xl border-2 border-slate-300 opacity-0 transition-opacity duration-200 pointer-events-none text-center">
+                    Hey chat, welcome back!
+                </div>
+
+                <!-- Picture-in-Picture Facecam (Streamer SVG Avatar) -->
+                <div id="streamer-wrap" class="absolute bottom-3 right-3 z-20 flex flex-col items-center justify-center bg-[#18181b]/95 border-2 border-purple-500/80 rounded-xl shadow-2xl overflow-hidden px-1 pt-1 bob">
+                    <span class="absolute top-1 left-1.5 z-10 px-1 py-0 rounded bg-black/70 text-[8px] font-mono-tech font-bold text-purple-300 uppercase">CAM</span>
+                    <svg id="streamer-svg" viewBox="0 0 220 200" class="w-24 h-20 sm:w-32 sm:h-28 drop-shadow-lg">
+                        <!-- Gaming Chair Back -->
+                        <rect x="42" y="26" width="136" height="150" rx="28" fill="#23232e" stroke="#111116" stroke-width="5"/>
+                        <rect x="56" y="40" width="108" height="122" rx="18" fill="#2e2e3d"/>
+                        <rect x="82" y="34" width="56" height="18" rx="9" fill="#e11d48" opacity="0.85"/>
+
+                        <!-- Shoulders / Hoodie -->
+                        <path d="M40 198 C40 144, 180 144, 180 198 Z" fill="#3b82f6" stroke="#111116" stroke-width="5"/>
+                        <path d="M84 148 L110 176 L136 148" fill="none" stroke="#1d4ed8" stroke-width="6" stroke-linecap="round"/>
+
+                        <!-- Head Base -->
+                        <circle id="face-bg" cx="110" cy="100" r="46" fill="#fbd38d" stroke="#111116" stroke-width="5"/>
+
+                        <!-- Red Blush / Anger Tint Overlay -->
+                        <circle id="face-rage" cx="110" cy="100" r="43.5" fill="#ef4444" opacity="0"/>
+
+                        <!-- Anger Vein Mark (hidden until high rage) -->
+                        <g id="anger-vein" opacity="0" stroke="#dc2626" stroke-width="3.5" stroke-linecap="round" fill="none">
+                            <path d="M138 66 Q142 74 134 78"/>
+                            <path d="M148 70 Q140 74 144 82"/>
+                            <path d="M136 80 Q144 76 148 84"/>
+                        </g>
+
+                        <!-- Headphones Band -->
+                        <path d="M62 96 C62 42, 158 42, 158 96" fill="none" stroke="#18181b" stroke-width="11" stroke-linecap="round"/>
+                        <path d="M62 96 C62 42, 158 42, 158 96" fill="none" stroke="#3f3f46" stroke-width="4" stroke-linecap="round"/>
+
+                        <!-- Earcups -->
+                        <rect x="48" y="80" width="22" height="44" rx="9" fill="#18181b" stroke="#09090b" stroke-width="3"/>
+                        <rect x="52" y="90" width="6" height="24" rx="3" fill="#22d3ee" id="rgb-l"/>
+                        <rect x="150" y="80" width="22" height="44" rx="9" fill="#18181b" stroke="#09090b" stroke-width="3"/>
+                        <rect x="162" y="90" width="6" height="24" rx="3" fill="#22d3ee" id="rgb-r"/>
+
+                        <!-- Hair Bangs -->
+                        <path d="M66 88 Q78 52 114 54 Q146 56 154 88 Q140 72 122 76 Q104 68 88 78 Q74 74 66 88 Z" fill="#451a03" stroke="#111116" stroke-width="3"/>
+
+                        <!-- Eyebrows -->
+                        <line id="brow-l" x1="80" y1="86" x2="100" y2="86" stroke="#291202" stroke-width="5" stroke-linecap="round"/>
+                        <line id="brow-r" x1="120" y1="86" x2="140" y2="86" stroke="#291202" stroke-width="5" stroke-linecap="round"/>
+
+                        <!-- Eyes -->
+                        <circle id="eye-l" cx="92" cy="100" r="6" fill="#111116"/>
+                        <circle id="eye-r" cx="128" cy="100" r="6" fill="#111116"/>
+                        <circle cx="90" cy="98" r="2" fill="#ffffff"/>
+                        <circle cx="126" cy="98" r="2" fill="#ffffff"/>
+
+                        <!-- Mouth -->
+                        <path id="mouth" d="M94 120 Q110 130 126 120" fill="none" stroke="#111116" stroke-width="4.5" stroke-linecap="round"/>
+
+                        <!-- Headset Mic -->
+                        <path d="M62 118 Q76 134 98 128" fill="none" stroke="#18181b" stroke-width="4" stroke-linecap="round"/>
+                        <circle cx="100" cy="128" r="4" fill="#27272a" stroke="#09090b" stroke-width="2"/>
+                    </svg>
+                </div>
+
+                <!-- BANNED Overlay Modal -->
+                <div id="ban-overlay" class="hidden absolute inset-0 z-40 bg-black/85 backdrop-blur-sm flex flex-col items-center justify-center p-6 text-center space-y-4">
+                    <div class="text-5xl">🔨</div>
+                    <h2 class="text-2xl sm:text-3xl font-extrabold text-rose-500">You were banned!</h2>
+                    <p id="ban-summary" class="text-sm sm:text-base text-slate-200 max-w-sm">
+                        You were banned from <span class="font-bold text-white">Southerntiger</span>'s chat in <span class="font-bold text-amber-400">0</span> messages.
+                    </p>
+                    <div class="flex items-center gap-3 pt-2">
+                        <button id="btn-alt" class="px-6 py-2.5 rounded-lg bg-purple-600 hover:bg-purple-500 text-white font-bold text-sm transition cursor-pointer">
+                            Make an alt
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Stream Info Footer -->
+            <div class="shrink-0 flex items-center justify-between gap-3 px-4 py-2.5 bg-[#18181b] border-t border-[#26262c]">
+                <div class="flex items-center gap-3 min-w-0">
+                    <div class="h-10 w-10 rounded-full bg-gradient-to-tr from-amber-500 to-rose-500 flex items-center justify-center font-extrabold text-white shrink-0 border-2 border-purple-500">
+                        ST
+                    </div>
+                    <div class="min-w-0">
+                        <div class="text-sm font-bold text-white truncate">Southerntiger <span class="text-purple-400">✓</span></div>
+                        <div class="text-xs text-slate-400 truncate">
+                            doing the new challenge · Playing <span class="text-purple-400 font-semibold">Wordslop</span>
+                        </div>
+                    </div>
+                </div>
+                <button id="btn-new-streamer" class="shrink-0 px-3 py-1.5 rounded bg-[#26262c] hover:bg-[#32323a] text-xs font-semibold text-slate-200 border border-[#3a3a44]">
+                    Switch Streamer
+                </button>
+            </div>
+        </section>
+
+        <!-- RIGHT: Live Stream Chat -->
+        <aside class="w-full md:w-80 lg:w-96 h-[46%] md:h-full shrink-0 flex flex-col bg-[#18181b]">
+            <div class="shrink-0 px-3 py-2 border-b border-[#26262c] text-xs font-bold uppercase tracking-wider text-slate-300 flex items-center justify-between">
+                <span>Stream Chat</span>
+                <span class="text-[10px] font-mono-tech text-emerald-400">Connected</span>
+            </div>
+
+            <!-- Messages Feed -->
+            <div id="chat-feed" class="chat-scroll flex-1 min-h-0 overflow-y-auto px-3 py-2 space-y-1.5 text-xs sm:text-[13px] leading-snug"></div>
+
+            <!-- Quick Ragebait Chips (for fast mobile tapping) -->
+            <div class="shrink-0 flex items-center gap-1.5 px-2.5 pt-2 pb-1 overflow-x-auto chat-scroll">
+                <button class="quick-chip shrink-0 px-2 py-1 rounded bg-[#26262c] hover:bg-[#32323a] text-[11px] text-slate-200 border border-[#3a3a44]" data-msg="you're so bad at this lol">you're bad</button>
+                <button class="quick-chip shrink-0 px-2 py-1 rounded bg-[#26262c] hover:bg-[#32323a] text-[11px] text-slate-200 border border-[#3a3a44]" data-msg="can you even read bro?">can't read?</button>
+                <button class="quick-chip shrink-0 px-2 py-1 rounded bg-[#26262c] hover:bg-[#32323a] text-[11px] text-slate-200 border border-[#3a3a44]" data-msg="shut up and play">shut up</button>
+                <button class="quick-chip shrink-0 px-2 py-1 rounded bg-[#26262c] hover:bg-[#32323a] text-[11px] text-slate-200 border border-[#3a3a44]" data-msg="L streamer fell off, ban me">ban me</button>
+                <button class="quick-chip shrink-0 px-2 py-1 rounded bg-[#26262c] hover:bg-[#32323a] text-[11px] text-slate-200 border border-[#3a3a44]" data-msg="ratio + skill issue + fake views">skill issue</button>
+            </div>
+
+            <!-- Chat Input -->
+            <form id="chat-form" class="shrink-0 p-2.5 pt-1.5 border-t border-[#26262c] flex items-center gap-2">
+                <input id="chat-input" type="text" maxlength="120" autocomplete="off"
+                    placeholder="Send a message..."
+                    class="flex-1 min-w-0 bg-[#0e0e10] border border-[#3a3a44] focus:border-purple-500 outline-none rounded-md px-3 py-2 text-xs sm:text-sm text-white placeholder-slate-500">
+                <button id="btn-send" type="submit" class="shrink-0 px-3.5 py-2 rounded-md bg-purple-600 hover:bg-purple-500 text-xs sm:text-sm font-bold text-white cursor-pointer disabled:opacity-50">
+                    Chat
+                </button>
+            </form>
+        </aside>
+    </main>
+
+    <script>
+        window.onload = function () {
+            const streamBox = document.getElementById('stream-box');
+            const chatFeed = document.getElementById('chat-feed');
+            const chatForm = document.getElementById('chat-form');
+            const chatInput = document.getElementById('chat-input');
+            const btnSend = document.getElementById('btn-send');
+            const btnAlt = document.getElementById('btn-alt');
+            const btnNewStreamer = document.getElementById('btn-new-streamer');
+            const btnSound = document.getElementById('btn-sound');
+            const difficultySelect = document.getElementById('difficulty-select');
+            const rageFill = document.getElementById('rage-fill');
+            const ragePct = document.getElementById('rage-pct');
+            const moodBadge = document.getElementById('mood-badge');
+            const speechBubble = document.getElementById('speech-bubble');
+            const banOverlay = document.getElementById('ban-overlay');
+            const banSummary = document.getElementById('ban-summary');
+            const msgCountEl = document.getElementById('msg-count');
+            const pbValEl = document.getElementById('pb-val');
+            const viewerCountEl = document.getElementById('viewer-count');
+
+            const faceRage = document.getElementById('face-rage');
+            const angerVein = document.getElementById('anger-vein');
+            const browL = document.getElementById('brow-l');
+            const browR = document.getElementById('brow-r');
+            const mouth = document.getElementById('mouth');
+
+            const USER_NAME = 'viewer_' + Math.floor(100 + Math.random() * 899);
+            const STREAMERS = [
+                { name: 'Southerntiger', game: 'Wordslop', title: 'doing the new challenge' },
+                { name: 'KairoPlays', game: 'Sandblox', title: 'building an obsidian portal' },
+                { name: 'VexedTV', game: 'Blockcraft', title: 'hardcore day 47 NO deaths' },
+                { name: 'MiloLive', game: 'Chess 2', title: 'road to 2000 elo (tilt free)' }
+            ];
+            const DIFFICULTIES = {
+                bad:        { label: 'Bad Temper',          mult: 1.0,  coolMult: 0.4, note: 'You have a terrible temper and snap easily.' },
+                mid:        { label: 'Mid Temper',          mult: 0.72, coolMult: 0.6, note: 'You get irritated fairly easily.' },
+                normal:     { label: 'Normal',              mult: 0.52, coolMult: 1.0, note: 'You react like a normal streamer.' },
+                chill:      { label: 'Chill',               mult: 0.34, coolMult: 1.3, note: 'You are pretty chill and hard to tilt.' },
+                zen:        { label: 'Zen Chill',           mult: 0.2,  coolMult: 1.6, note: 'You are super calm and rarely bothered.' },
+                peacemaker: { label: 'Ultimate Peacemaker', mult: 0.1,  coolMult: 2.0, note: 'You are an unshakeable peacemaker who spreads positivity.' }
+            };
+            const FAKE_USERS = [
+                ['pixel_cat', '#f472b6'], ['w_viewer', '#34d399'], ['chatter_bot', '#60a5fa'],
+                ['noobmaster', '#fbbf24'], ['mod_alex', '#a78bfa'], ['sleepy_joe', '#fb923c']
+            ];
+            const AMBIENT_CHAT = [
+                'LUL', 'nice try', 'W stream', 'bro is struggling', 'no shot', 'gg',
+                'wait look at that letter', 'first time?', 'classic', 'locked in'
+            ];
+
+            let currentStreamerIdx = 0;
+            let currentDifficulty = difficultySelect ? difficultySelect.value : 'normal';
+            let rage = 8;
+            let msgs = 0;
+            let banned = false;
+            let soundOn = true;
+            let speechTimer = null;
+            let recentUserMsgs = [];
+            let pb = localStorage.getItem('ragebait_pb');
+            if (pb && pbValEl) pbValEl.textContent = pb;
+
+            // Live Gameplay Canvas
+            const gCanvas = document.getElementById('game-canvas');
+            const gCtx = gCanvas.getContext('2d');
+            let gW = 640, gH = 360, gTick = 0;
+            function resizeGameCanvas() {
+                const rect = gCanvas.parentElement.getBoundingClientRect();
+                gW = gCanvas.width = Math.max(320, Math.floor(rect.width));
+                gH = gCanvas.height = Math.max(200, Math.floor(rect.height));
+            }
+            window.addEventListener('resize', resizeGameCanvas);
+            resizeGameCanvas();
+
+            // --- GAME 1: Wordslop (Real Wordle rules, realistic pace, hintable AI) ---
+            const WORD_LIST = [
+                'CRANE','SLATE','AUDIO','BRAIN','TRASH','CLOWN','GRIND','RAGED','SKILL',
+                'STONE','FLAME','GRAPE','SMILE','PLANT','WATER','LIGHT','HOUSE','CHAIR',
+                'TABLE','WORLD','MUSIC','DREAM','HEART','GHOST','SHARK','TIGER','EAGLE',
+                'ZEBRA','BREAD','PIZZA','LEMON','APPLE','PEACH','BERRY','MANGO','JUICE',
+                'STORM','CLOUD','RIVER','OCEAN','BEACH','FIELD','BRICK','STEEL','GLASS',
+                'PAPER','CLOCK','PHONE','MOUSE','SWEET','SALTY','SPICY','HAPPY','ANGRY',
+                'SLEEP','WATCH','SPEAK','LAUGH','THINK','LEARN','BUILD','DRIVE','CLIMB'
+            ];
+            let wsTarget = 'CRANE';
+            let wsRow = 0, wsCol = 0, wsGrid = [], wsGuesses = [];
+            let wsNextTick = 0, wsPause = 0, wsStatus = '';
+            let wsQueuedWord = null;
+            let wsCurrentWord = 'CRANE';
+            let wsKnownGreen = ['', '', '', '', ''];
+            let wsKnownYellow = new Set();
+            let wsKnownGray = new Set();
+
+            function resetWordslop() {
+                wsTarget = WORD_LIST[Math.floor(Math.random() * WORD_LIST.length)];
+                wsRow = 0; wsCol = 0;
+                wsGuesses = [];
+                wsQueuedWord = null;
+                wsStatus = '';
+                wsPause = 0;
+                wsKnownGreen = ['', '', '', '', ''];
+                wsKnownYellow = new Set();
+                wsKnownGray = new Set();
+                wsGrid = Array.from({ length: 6 }, () => Array.from({ length: 5 }, () => ({ ch: '', state: 0 })));
+                wsCurrentWord = pickNextWord();
+            }
+
+            function scoreWordleGuess(guess, target) {
+                const res = [1, 1, 1, 1, 1]; // 1=gray, 2=yellow, 3=green
+                const tArr = target.split('');
+                for (let i = 0; i < 5; i++) {
+                    if (guess[i] === tArr[i]) {
+                        res[i] = 3;
+                        tArr[i] = null;
+                    }
+                }
+                for (let i = 0; i < 5; i++) {
+                    if (res[i] === 3) continue;
+                    const idx = tArr.indexOf(guess[i]);
+                    if (idx !== -1) {
+                        res[i] = 2;
+                        tArr[idx] = null;
+                    }
+                }
+                return res;
+            }
+
+            function pickNextWord() {
+                // Use viewer hint if queued!
+                if (wsQueuedWord && /^[A-Z]{5}$/.test(wsQueuedWord)) {
+                    const w = wsQueuedWord;
+                    wsQueuedWord = null;
+                    return w;
+                }
+                const unused = WORD_LIST.filter((w) => !wsGuesses.includes(w));
+                if (unused.length === 0) return WORD_LIST[Math.floor(Math.random() * WORD_LIST.length)];
+
+                // Streamer is NOT too smart — plays worse when tilted/raged
+                const ignoreCluesChance = rage >= 70 ? 0.8 : (rage >= 40 ? 0.5 : 0.25);
+                if (Math.random() < ignoreCluesChance || wsGuesses.length === 0) {
+                    return unused[Math.floor(Math.random() * unused.length)];
+                }
+
+                // Otherwise try to respect known green/yellow clues
+                const candidates = unused.filter((w) => {
+                    for (let i = 0; i < 5; i++) {
+                        if (wsKnownGreen[i] && w[i] !== wsKnownGreen[i]) return false;
+                    }
+                    for (const ch of wsKnownYellow) {
+                        if (!w.includes(ch)) return false;
+                    }
+                    return true;
+                });
+                const pool = candidates.length > 0 ? candidates : unused;
+                return pool[Math.floor(Math.random() * pool.length)];
+            }
+
+            resetWordslop();
+
+            function drawWordslop() {
+                gCtx.fillStyle = '#121213';
+                gCtx.fillRect(0, 0, gW, gH);
+
+                if (!banned && gTick >= wsNextTick) {
+                    if (wsPause > 0) {
+                        wsPause--;
+                        if (wsPause === 0 && (wsStatus === 'WIN' || wsStatus === 'LOSE')) {
+                            resetWordslop();
+                        }
+                        wsNextTick = gTick + 10;
+                    } else if (wsCol < 5) {
+                        wsGrid[wsRow][wsCol] = { ch: wsCurrentWord[wsCol], state: 0 };
+                        wsCol++;
+                        // Natural typing speed (slower when thinking)
+                        wsNextTick = gTick + (rage >= 70 ? 18 : 26);
+                    } else {
+                        const scores = scoreWordleGuess(wsCurrentWord, wsTarget);
+                        for (let c = 0; c < 5; c++) {
+                            wsGrid[wsRow][c].state = scores[c];
+                            const ch = wsCurrentWord[c];
+                            if (scores[c] === 3) wsKnownGreen[c] = ch;
+                            else if (scores[c] === 2) wsKnownYellow.add(ch);
+                            else if (!wsTarget.includes(ch)) wsKnownGray.add(ch);
+                        }
+                        wsGuesses.push(wsCurrentWord);
+                        if (wsCurrentWord === wsTarget) {
+                            wsStatus = 'WIN';
+                            wsPause = 18;
+                        } else if (wsRow >= 5) {
+                            wsStatus = 'LOSE';
+                            wsPause = 20;
+                        } else {
+                            wsRow++;
+                            wsCol = 0;
+                            wsCurrentWord = pickNextWord();
+                            wsPause = 9; // pause to think before next guess
+                        }
+                        wsNextTick = gTick + 32;
+                    }
+                }
+
+                const tile = Math.min(Math.floor((gH - 84) / 6.6), Math.floor((gW - 80) / 5.8), 46);
+                const gap = Math.max(4, Math.floor(tile * 0.14));
+                const gridW = tile * 5 + gap * 4;
+                const gridH = tile * 6 + gap * 5;
+                const ox = Math.floor((gW - gridW) / 2);
+                const oy = Math.floor((gH - gridH) / 2) + 8;
+
+                gCtx.fillStyle = wsStatus === 'WIN' ? '#4ade80' : (wsStatus === 'LOSE' ? '#f87171' : '#ffffff');
+                gCtx.font = 'bold 14px "JetBrains Mono", monospace';
+                gCtx.textAlign = 'center';
+                const headerTxt = wsStatus === 'WIN' ? `SOLVED: ${wsTarget}!` : (wsStatus === 'LOSE' ? `WORD WAS ${wsTarget}` : 'WORDSLOP');
+                gCtx.fillText(headerTxt, gW / 2, Math.max(24, oy - 14));
+
+                for (let r = 0; r < 6; r++) {
+                    for (let c = 0; c < 5; c++) {
+                        const cell = wsGrid[r][c];
+                        const x = ox + c * (tile + gap);
+                        const y = oy + r * (tile + gap);
+                        if (cell.state === 3) gCtx.fillStyle = '#538d4e';
+                        else if (cell.state === 2) gCtx.fillStyle = '#b59f3b';
+                        else if (cell.state === 1) gCtx.fillStyle = '#3a3a3c';
+                        else gCtx.fillStyle = '#121213';
+                        gCtx.fillRect(x, y, tile, tile);
+                        gCtx.strokeStyle = cell.state > 0 ? 'transparent' : (cell.ch ? '#565758' : '#3a3a3c');
+                        gCtx.lineWidth = 2;
+                        gCtx.strokeRect(x, y, tile, tile);
+                        if (cell.ch) {
+                            gCtx.fillStyle = '#ffffff';
+                            gCtx.font = `bold ${Math.floor(tile * 0.56)}px "Inter", sans-serif`;
+                            gCtx.textBaseline = 'middle';
+                            gCtx.fillText(cell.ch, x + tile / 2, y + tile / 2 + 1);
+                        }
+                    }
+                }
+                gCtx.textAlign = 'left';
+                gCtx.textBaseline = 'alphabetic';
+            }
+
+            // --- GAME 2: Sandblox (Falling Sand mini-sim) ---
+            const sbCols = 64, sbRows = 42;
+            const sbGrid = new Uint8Array(sbCols * sbRows); // 0=empty,1=sand,2=water,3=stone,4=lava
+            function resetSandblox() {
+                sbGrid.fill(0);
+                for (let x = 14; x < 50; x++) sbGrid[34 * sbCols + x] = 3;
+            }
+            resetSandblox();
+
+            function drawSandblox() {
+                if (gTick % 2 === 0 && !banned) {
+                    const dropX = 20 + Math.floor((Math.sin(gTick * 0.04) * 0.5 + 0.5) * 24);
+                    const mat = (Math.floor(gTick / 90) % 3) + 1;
+                    if (sbGrid[2 * sbCols + dropX] === 0) sbGrid[2 * sbCols + dropX] = mat;
+                    if (sbGrid[2 * sbCols + dropX + 1] === 0) sbGrid[2 * sbCols + dropX + 1] = mat;
+                }
+                for (let y = sbRows - 2; y >= 0; y--) {
+                    for (let x = 1; x < sbCols - 1; x++) {
+                        const i = y * sbCols + x;
+                        const t = sbGrid[i];
+                        if (t === 0 || t === 3) continue;
+                        const below = (y + 1) * sbCols + x;
+                        if (sbGrid[below] === 0) { sbGrid[below] = t; sbGrid[i] = 0; }
+                        else {
+                            const dir = Math.random() < 0.5 ? -1 : 1;
+                            if (sbGrid[below + dir] === 0) { sbGrid[below + dir] = t; sbGrid[i] = 0; }
+                            else if (t === 2 && sbGrid[i + dir] === 0) { sbGrid[i + dir] = t; sbGrid[i] = 0; }
+                        }
+                    }
+                }
+                if (gTick % 480 === 0) resetSandblox();
+
+                gCtx.fillStyle = '#070b14';
+                gCtx.fillRect(0, 0, gW, gH);
+                const cw = gW / sbCols, ch = gH / sbRows;
+                const colors = ['', '#e6c26b', '#38bdf8', '#64748b', '#ef4444'];
+                for (let y = 0; y < sbRows; y++) {
+                    for (let x = 0; x < sbCols; x++) {
+                        const t = sbGrid[y * sbCols + x];
+                        if (t > 0) {
+                            gCtx.fillStyle = colors[t];
+                            gCtx.fillRect(x * cw, y * ch, Math.ceil(cw), Math.ceil(ch));
+                        }
+                    }
+                }
+            }
+
+            // --- GAME 3: Blockcraft (Mining / Lava dodging platformer) ---
+            function drawBlockcraft() {
+                gCtx.fillStyle = '#1d4ed8';
+                gCtx.fillRect(0, 0, gW, gH);
+                // Sky gradient
+                const grad = gCtx.createLinearGradient(0, 0, 0, gH);
+                grad.addColorStop(0, '#38bdf8');
+                grad.addColorStop(0.55, '#bae6fd');
+                grad.addColorStop(0.56, '#78350f');
+                grad.addColorStop(1, '#451a03');
+                gCtx.fillStyle = grad;
+                gCtx.fillRect(0, 0, gW, gH);
+
+                const groundY = Math.floor(gH * 0.56);
+                const bs = 28;
+                const offset = (gTick * 1.4) % bs;
+                for (let x = -bs; x < gW + bs; x += bs) {
+                    const bx = x - offset;
+                    gCtx.fillStyle = '#22c55e';
+                    gCtx.fillRect(bx, groundY, bs - 1, 8);
+                    gCtx.fillStyle = '#92400e';
+                    gCtx.fillRect(bx, groundY + 8, bs - 1, bs - 8);
+                    gCtx.fillStyle = '#57534e';
+                    gCtx.fillRect(bx, groundY + bs, bs - 1, bs - 1);
+                }
+                // Player miner jumping
+                const jump = Math.abs(Math.sin(gTick * 0.08)) * 28;
+                const px = Math.floor(gW * 0.35);
+                const py = groundY - 30 - jump;
+                gCtx.fillStyle = '#f5cfa0'; gCtx.fillRect(px, py, 14, 14);
+                gCtx.fillStyle = '#0ea5e9'; gCtx.fillRect(px, py + 14, 14, 16);
+                gCtx.fillStyle = '#1e293b'; gCtx.fillRect(px + 2, py + 4, 3, 3); gCtx.fillRect(px + 9, py + 4, 3, 3);
+                // Floating lava pool hazard
+                const lx = gW - ((gTick * 2.2) % (gW + 120));
+                gCtx.fillStyle = '#f97316';
+                gCtx.fillRect(lx, groundY - 2, 46, 12);
+                gCtx.fillStyle = '#fde047';
+                gCtx.fillRect(lx + 6, groundY, 16, 4);
+            }
+
+            // --- GAME 4: Chess 2 (Animated chessboard) ---
+            const chessPieces = [
+                { x: 1, y: 6, ch: '♙' }, { x: 4, y: 6, ch: '♙' }, { x: 3, y: 7, ch: '♕' },
+                { x: 4, y: 7, ch: '♔' }, { x: 2, y: 1, ch: '♟' }, { x: 4, y: 1, ch: '♟' },
+                { x: 3, y: 0, ch: '♛' }, { x: 4, y: 0, ch: '♚' }
+            ];
+            function drawChess2() {
+                gCtx.fillStyle = '#0f172a';
+                gCtx.fillRect(0, 0, gW, gH);
+                if (gTick % 45 === 0 && !banned) {
+                    const p = chessPieces[Math.floor(Math.random() * chessPieces.length)];
+                    p.x = Math.max(0, Math.min(7, p.x + (Math.random() < 0.5 ? -1 : 1)));
+                    p.y = Math.max(0, Math.min(7, p.y + (Math.random() < 0.5 ? -1 : 1)));
+                }
+                const boardSize = Math.min(gW, gH) - 44;
+                const sq = boardSize / 8;
+                const ox = (gW - boardSize) / 2;
+                const oy = (gH - boardSize) / 2;
+                for (let r = 0; r < 8; r++) {
+                    for (let c = 0; c < 8; c++) {
+                        gCtx.fillStyle = (r + c) % 2 === 0 ? '#e2e8f0' : '#475569';
+                        gCtx.fillRect(ox + c * sq, oy + r * sq, sq, sq);
+                    }
+                }
+                gCtx.font = `${Math.floor(sq * 0.78)}px serif`;
+                gCtx.textAlign = 'center';
+                gCtx.textBaseline = 'middle';
+                for (const p of chessPieces) {
+                    gCtx.fillStyle = '#09090b';
+                    gCtx.fillText(p.ch, ox + p.x * sq + sq / 2, oy + p.y * sq + sq / 2 + 1);
+                }
+                gCtx.textAlign = 'left';
+                gCtx.textBaseline = 'alphabetic';
+            }
+
+            function drawGameLoop() {
+                requestAnimationFrame(drawGameLoop);
+                gTick++;
+                const game = STREAMERS[currentStreamerIdx].game;
+                if (game === 'Wordslop') drawWordslop();
+                else if (game === 'Sandblox') drawSandblox();
+                else if (game === 'Blockcraft') drawBlockcraft();
+                else if (game === 'Chess 2') drawChess2();
+            }
+            drawGameLoop();
+
+            let synth = null;
+            function playSound(note, dur) {
+                if (!soundOn || typeof Tone === 'undefined') return;
+                try {
+                    if (!synth) synth = new Tone.Synth().toDestination();
+                    synth.triggerAttackRelease(note, dur);
+                } catch (e) {}
+            }
+
+            function addChatMsg(user, color, text, isSystem = false, isStreamer = false) {
+                const row = document.createElement('div');
+                if (isSystem) {
+                    row.className = 'text-slate-400 italic text-[11px] py-0.5';
+                    row.textContent = text;
+                } else {
+                    const badge = isStreamer ? '<span class="mr-1 px-1 py-0 rounded bg-purple-600 text-[9px] text-white font-bold">HOST</span>' : '';
+                    row.innerHTML = `${badge}<span class="font-bold mr-1" style="color:${color}">${user}:</span><span class="text-slate-100 break-words"></span>`;
+                    const msgSpan = row.lastChild;
+                    const parts = String(text).split(/(@[a-zA-Z0-9_]+)/g);
+                    parts.forEach((part) => {
+                        if (part.startsWith('@') && part.length > 1) {
+                            const tag = document.createElement('span');
+                            tag.className = 'px-1 rounded bg-purple-500/25 text-purple-300 font-semibold';
+                            tag.textContent = part;
+                            msgSpan.appendChild(tag);
+                        } else {
+                            msgSpan.appendChild(document.createTextNode(part));
+                        }
+                    });
+                }
+                chatFeed.appendChild(row);
+                if (chatFeed.children.length > 80) chatFeed.removeChild(chatFeed.firstChild);
+                chatFeed.scrollTop = chatFeed.scrollHeight;
+            }
+
+            function showSpeech(text) {
+                speechBubble.textContent = text;
+                speechBubble.style.opacity = '1';
+                clearTimeout(speechTimer);
+                speechTimer = setTimeout(() => {
+                    speechBubble.style.opacity = '0';
+                }, 3200);
+            }
+
+            function updateFace() {
+                const pct = Math.round(rage);
+                rageFill.style.width = pct + '%';
+                ragePct.textContent = pct + '%';
+
+                faceRage.setAttribute('opacity', String(Math.max(0, (pct - 25) / 140)));
+                angerVein.setAttribute('opacity', pct >= 65 ? '1' : '0');
+
+                if (pct >= 80) {
+                    moodBadge.textContent = 'Furious';
+                    moodBadge.className = 'bg-rose-500/30 border border-rose-500/60 text-rose-300 rounded px-2 py-0.5 text-[11px] font-bold uppercase';
+                    browL.setAttribute('y1', '82'); browL.setAttribute('y2', '92');
+                    browR.setAttribute('y1', '92'); browR.setAttribute('y2', '82');
+                    mouth.setAttribute('d', 'M92 132 Q110 112 128 132');
+                } else if (pct >= 50) {
+                    moodBadge.textContent = 'Tilted';
+                    moodBadge.className = 'bg-orange-500/25 border border-orange-500/50 text-orange-300 rounded px-2 py-0.5 text-[11px] font-bold uppercase';
+                    browL.setAttribute('y1', '84'); browL.setAttribute('y2', '90');
+                    browR.setAttribute('y1', '90'); browR.setAttribute('y2', '84');
+                    mouth.setAttribute('d', 'M94 128 Q110 118 126 128');
+                } else if (pct >= 25) {
+                    moodBadge.textContent = 'Annoyed';
+                    moodBadge.className = 'bg-amber-500/20 border border-amber-500/40 text-amber-300 rounded px-2 py-0.5 text-[11px] font-bold uppercase';
+                    browL.setAttribute('y1', '85'); browL.setAttribute('y2', '88');
+                    browR.setAttribute('y1', '88'); browR.setAttribute('y2', '85');
+                    mouth.setAttribute('d', 'M94 124 Q110 124 126 124');
+                } else {
+                    moodBadge.textContent = 'Chill';
+                    moodBadge.className = 'bg-emerald-500/20 border border-emerald-500/40 text-emerald-300 rounded px-2 py-0.5 text-[11px] font-bold uppercase';
+                    browL.setAttribute('y1', '86'); browL.setAttribute('y2', '86');
+                    browR.setAttribute('y1', '86'); browR.setAttribute('y2', '86');
+                    mouth.setAttribute('d', 'M94 120 Q110 130 126 120');
+                }
+            }
+
+            // Score how ragebait-y a message is (fallback if AI is unavailable)
+            function scoreMessage(raw) {
+                const msg = raw.toLowerCase();
+                if (/\b(w|good|great|nice|love|amazing|cool|fire|goat|fun|best|gg|awesome)\b/.test(msg) && !/(not|bad|trash|suck|worst|fake|mid|boring|ban)/.test(msg)) {
+                    return -8;
+                }
+                let delta = 2;
+
+                const triggers = [
+                    ['ban', 22], ['shut', 18], ['stfu', 22], ['bad', 16], ['trash', 20],
+                    ['suck', 18], ['worst', 16], ['ratio', 16], ['skill', 17], ['issue', 12],
+                    ['fake', 18], ['fell off', 22], ['washed', 20], ['cringe', 18], ['noob', 15],
+                    ['bot', 15], ['read', 14], ['quit', 20], ['uninstall', 22], ['boring', 14],
+                    ['cry', 16], ['mad', 18], ['triggered', 20], ['cope', 17], ['l ', 14],
+                    ['you\'re', 6], ['youre', 6], ['ur ', 6], ['stupid', 19], ['dumb', 18],
+                    ['idiot', 22], ['clown', 18], ['mid', 15], ['dead', 14], ['mod', 14]
+                ];
+
+                triggers.forEach(([word, pts]) => {
+                    if (msg.includes(word)) delta += pts;
+                });
+
+                if (raw.length >= 5 && raw === raw.toUpperCase() && /[A-Z]/.test(raw)) {
+                    delta += 10;
+                }
+                if (/[!?]{2,}/.test(raw)) delta += 6;
+
+                return Math.min(34, delta);
+            }
+
+            function getStreamerReply(newRage) {
+                if (newRage >= 100) return 'THAT\'S IT! MODS, BAN ' + USER_NAME.toUpperCase() + '!!';
+                if (newRage >= 78) {
+                    const arr = ['Bro I am ONE message away from banning you.', 'SAY THAT AGAIN. I DARE YOU.', 'Mods wake up!! Who is this guy?!'];
+                    return arr[Math.floor(Math.random() * arr.length)];
+                }
+                if (newRage >= 50) {
+                    const arr = ['Okay chill out, you\'re being weird.', 'Let\'s see YOU beat this then!', 'Why are you even in my chat?'];
+                    return arr[Math.floor(Math.random() * arr.length)];
+                }
+                const arr = ['Haha appreciate it!', 'Thanks for tuning in!', 'Wait what did you just say?', 'Alright chat, let\'s focus.'];
+                return arr[Math.floor(Math.random() * arr.length)];
+            }
+
+            async function getAIReaction(userText, streamerObj, currentRage) {
+                const apiKey = "";
+                const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3-flash-preview:generateContent?key=${apiKey}`;
+
+                const gameContext = streamerObj.game === 'Wordslop'
+                    ? `Current Wordslop game state: past guesses = [${wsGuesses.join(', ') || 'none'}], secret answer (only you don't know it yet, viewer might!) = "${wsTarget}". If the viewer hints or suggests a 5-letter word, you can either LISTEN (set listenToHint: true and suggestedWord: "XXXXX") OR stubbornly IGNORE them (especially if your rage >= 40, set listenToHint: false).`
+                    : '';
+
+                const systemPrompt = `You are ${streamerObj.name}, a live Twitch streamer playing ${streamerObj.game} ("${streamerObj.title}").
+Difficulty / Temper: ${DIFFICULTIES[currentDifficulty].label}. ${DIFFICULTIES[currentDifficulty].note}
+Your current rage level is ${Math.round(currentRage)} out of 100.
+Other active viewers in chat: ${FAKE_USERS.map((u) => '@' + u[0]).join(', ')}.
+${gameContext}
+A viewer named ${USER_NAME} just sent a chat message.
+Judge their message accurately:
+- If it is friendly/positive/supportive (like "W stream", "good job", "hi", "love the stream"), give a NEGATIVE rageDelta (between -15 and -3) and thank them or stay chill.
+- If it is neutral/random/helpful hint, give a small rageDelta (-4 to 6) and react naturally.
+- If it is rude, trolling, backseating, sarcastic, or ragebait, give a POSITIVE rageDelta (between 10 and 32) and get annoyed/defensive/angry in-character.
+You do NOT have to reply to ${USER_NAME} every time:
+- Set respondTo to "user" to reply directly to @${USER_NAME} (IMPORTANT: if you respond to them, you MUST tag @${USER_NAME}—do NOT tag any other viewer!),
+- "other" to ignore @${USER_NAME} and reply to one of the other viewers (tag that viewer's @username instead),
+- or "none" to completely ignore chat and just focus on your game (leave reply empty or very brief).
+Keep your reply short (1 sentence, max 14 words), punchy, and sounding like a real streamer talking to chat. Feel free to use emojis naturally (like 😂, 💀, 😭, 🔥, 🙄, 😤).
+Also provide a very short 1-4 word viewerReact from a random chat viewer (can use emojis, and if reacting to ${USER_NAME}'s message, tag @${USER_NAME}—never tag the wrong person).`;
+
+                const payload = {
+                    contents: [{ parts: [{ text: `Viewer message: "${userText}"` }] }],
+                    systemInstruction: { parts: [{ text: systemPrompt }] },
+                    generationConfig: {
+                        responseMimeType: "application/json",
+                        responseSchema: {
+                            type: "OBJECT",
+                            properties: {
+                                rageDelta: { type: "NUMBER" },
+                                respondTo: { type: "STRING" },
+                                reply: { type: "STRING" },
+                                viewerReact: { type: "STRING" },
+                                suggestedWord: { type: "STRING" },
+                                listenToHint: { type: "BOOLEAN" }
+                            },
+                            propertyOrdering: ["rageDelta", "respondTo", "reply", "viewerReact", "suggestedWord", "listenToHint"]
+                        }
+                    }
+                };
+
+                const delays = [1000, 2000, 4000];
+                for (let attempt = 0; attempt <= delays.length; attempt++) {
+                    try {
+                        const res = await fetch(apiUrl, {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify(payload)
+                        });
+                        if (!res.ok) throw new Error('HTTP ' + res.status);
+                        const data = await res.json();
+                        const text = data?.candidates?.[0]?.content?.parts?.[0]?.text;
+                        if (text) return JSON.parse(text);
+                    } catch (err) {
+                        if (attempt === delays.length) break;
+                        await new Promise((r) => setTimeout(r, delays[attempt]));
+                    }
+                }
+                return null;
+            }
+
+            async function handleUserMessage(raw) {
+                const text = raw.trim();
+                if (!text || banned) return;
+
+                msgs++;
+                msgCountEl.textContent = msgs;
+                addChatMsg(USER_NAME, '#a855f7', text);
+                recentUserMsgs.push(text);
+                if (recentUserMsgs.length > 4) recentUserMsgs.shift();
+                playSound('C5', '32n');
+
+                chatInput.disabled = true;
+                btnSend.disabled = true;
+                const prevBtnText = btnSend.textContent;
+                btnSend.textContent = '...';
+
+                const s = STREAMERS[currentStreamerIdx];
+                const mentions = text.match(/@([a-zA-Z0-9_]+)/g) || [];
+                const talkingToStreamer = mentions.some((m) => m.slice(1).toLowerCase() === s.name.toLowerCase());
+                const talkingToSomeoneElse = mentions.length > 0 && !talkingToStreamer;
+
+                const ai = talkingToSomeoneElse ? null : await getAIReaction(text, s, rage);
+
+                const rawGain = talkingToSomeoneElse
+                    ? 0
+                    : (ai && typeof ai.rageDelta === 'number'
+                        ? Math.max(-20, Math.min(35, Math.round(ai.rageDelta)))
+                        : scoreMessage(text));
+
+                const diff = DIFFICULTIES[currentDifficulty];
+                const gain = rawGain > 0
+                    ? Math.max(1, Math.round(rawGain * diff.mult))
+                    : Math.round(rawGain * diff.coolMult);
+
+                rage = Math.min(100, Math.max(0, rage + gain));
+                updateFace();
+
+                // Screen shake only on actual rage hits
+                if (gain >= 14 || rage >= 80) {
+                    streamBox.classList.remove('shake');
+                    void streamBox.offsetWidth;
+                    streamBox.classList.add('shake');
+                    playSound('G2', '16n');
+                }
+
+                if (!talkingToSomeoneElse) {
+                    const reply = (ai && ai.reply) ? ai.reply : getStreamerReply(rage);
+                    const respondTo = (ai && ai.respondTo) ? String(ai.respondTo).toLowerCase() : 'user';
+                    if (respondTo !== 'none' && reply.trim()) {
+                        showSpeech(reply);
+                        addChatMsg(s.name, '#c084fc', reply, false, true);
+                    } else if (rage >= 100) {
+                        const banMsg = getStreamerReply(rage);
+                        showSpeech(banMsg);
+                        addChatMsg(s.name, '#c084fc', banMsg, false, true);
+                    }
+                }
+
+                if (ai && ai.viewerReact && Math.random() < 0.85) {
+                    const [u, col] = FAKE_USERS[Math.floor(Math.random() * FAKE_USERS.length)];
+                    addChatMsg(u, col, ai.viewerReact);
+                }
+
+                btnSend.textContent = prevBtnText;
+
+                if (rage >= 100) {
+                    banned = true;
+                    playSound('C2', '4n');
+                    if (!pb || msgs < parseInt(pb, 10)) {
+                        pb = String(msgs);
+                        localStorage.setItem('ragebait_pb', pb);
+                        if (pbValEl) pbValEl.textContent = pb;
+                    }
+                    setTimeout(() => {
+                        banSummary.innerHTML = `You were banned from <span class="font-bold text-white">${s.name}</span>'s chat in <span class="font-bold text-amber-400">${msgs}</span> message${msgs === 1 ? '' : 's'}.`;
+                        banOverlay.classList.remove('hidden');
+                        addChatMsg('', '', `${USER_NAME} has been permanently banned from ${s.name}'s chat.`, true);
+                    }, 550);
+                } else {
+                    chatInput.disabled = false;
+                    btnSend.disabled = false;
+                    chatInput.focus();
+                }
+            }
+
+            function resetStream() {
+                banned = false;
+                rage = 8;
+                msgs = 0;
+                recentUserMsgs = [];
+                msgCountEl.textContent = '0';
+                chatInput.disabled = false;
+                btnSend.disabled = false;
+                banOverlay.classList.add('hidden');
+                chatFeed.innerHTML = '';
+                updateFace();
+
+                const s = STREAMERS[currentStreamerIdx];
+                document.querySelector('footer, .truncate'); // noop
+                const nameEl = document.querySelector('section .font-bold.text-white.truncate');
+                if (nameEl) nameEl.innerHTML = `${s.name} <span class="text-purple-400">✓</span>`;
+                const titleEl = document.querySelector('section .text-xs.text-slate-400.truncate');
+                if (titleEl) titleEl.innerHTML = `${s.title} · Playing <span class="text-purple-400 font-semibold">${s.game}</span>`;
+
+                addChatMsg('', '', `Welcome to ${s.name}'s chat room!`, true);
+                addChatMsg(s.name, '#c084fc', 'Alright chat, NO backseating today!', false, true);
+                showSpeech('Alright chat, NO backseating!');
+            }
+
+            // Events
+            chatForm.addEventListener('submit', (e) => {
+                e.preventDefault();
+                handleUserMessage(chatInput.value);
+                chatInput.value = '';
+            });
+
+            document.querySelectorAll('.quick-chip').forEach((chip) => {
+                chip.addEventListener('click', () => {
+                    if (banned) return;
+                    handleUserMessage(chip.dataset.msg);
+                });
+            });
+
+            btnAlt.addEventListener('click', resetStream);
+            btnNewStreamer.addEventListener('click', () => {
+                currentStreamerIdx = (currentStreamerIdx + 1) % STREAMERS.length;
+                resetStream();
+            });
+            difficultySelect.addEventListener('change', (e) => {
+                currentDifficulty = e.target.value;
+                resetStream();
+            });
+            btnSound.addEventListener('click', () => {
+                soundOn = !soundOn;
+                btnSound.textContent = soundOn ? '🔊' : '🔇';
+            });
+
+            // Ambient fake viewers & chat
+            let aiChatBusy = false;
+            async function getAIChatBurst(streamerObj, currentRage) {
+                const apiKey = "";
+                const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3-flash-preview:generateContent?key=${apiKey}`;
+
+                const gameContext = streamerObj.game === 'Wordslop'
+                    ? `Playing Wordslop. Past guesses: [${wsGuesses.join(', ') || 'none'}]. Current row: ${wsRow + 1}/6. Status: ${wsStatus || 'playing'}.`
+                    : `Playing ${streamerObj.game} ("${streamerObj.title}").`;
+
+                const userChatContext = recentUserMsgs.length > 0
+                    ? `Recent messages from viewer @${USER_NAME}: [${recentUserMsgs.map((m) => `"${m}"`).join(', ')}]. Other viewers present: ${FAKE_USERS.map((u) => '@' + u[0]).join(', ')}. Viewers can @ tag @${USER_NAME}, @${streamerObj.name}, OR @ tag other viewers to chat/banter/argue with each other, or just react to the game.`
+                    : `Other viewers present: ${FAKE_USERS.map((u) => '@' + u[0]).join(', ')}. Viewers can @ tag each other or @${streamerObj.name} to chat and banter.`;
+
+                const systemPrompt = `You are generating 2 short, realistic live Twitch chat messages from random viewers watching ${streamerObj.name}.
+${gameContext}
+${userChatContext}
+Streamer's rage level: ${Math.round(currentRage)}/100.
+Keep each message very short (2-7 words), casual, funny, and matching Twitch chat slang. Feel free to use emojis naturally (💀, 😭, 😂, 🔥, 👀, W, L). Use @mentions carefully: if replying to ${USER_NAME}'s message, tag @${USER_NAME} (do NOT tag the wrong viewer!). Only tag other viewers when actually talking to them.`;
+
+                const payload = {
+                    contents: [{ parts: [{ text: 'Generate 2 live chat messages.' }] }],
+                    systemInstruction: { parts: [{ text: systemPrompt }] },
+                    generationConfig: {
+                        responseMimeType: "application/json",
+                        responseSchema: {
+                            type: "OBJECT",
+                            properties: {
+                                messages: {
+                                    type: "ARRAY",
+                                    items: { type: "STRING" }
+                                }
+                            },
+                            propertyOrdering: ["messages"]
+                        }
+                    }
+                };
+
+                try {
+                    const res = await fetch(apiUrl, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify(payload)
+                    });
+                    if (!res.ok) return null;
+                    const data = await res.json();
+                    const text = data?.candidates?.[0]?.content?.parts?.[0]?.text;
+                    if (text) return JSON.parse(text)?.messages || null;
+                } catch (e) {}
+                return null;
+            }
+
+            setInterval(async () => {
+                if (banned) return;
+                const v = 1200 + Math.floor(Math.random() * 140) + Math.floor(rage * 6);
+                viewerCountEl.textContent = v.toLocaleString();
+
+                if (!aiChatBusy && Math.random() < 0.7) {
+                    aiChatBusy = true;
+                    const s = STREAMERS[currentStreamerIdx];
+                    const aiMsgs = await getAIChatBurst(s, rage);
+                    if (aiMsgs && aiMsgs.length > 0 && !banned) {
+                        aiMsgs.slice(0, 2).forEach((m, idx) => {
+                            setTimeout(() => {
+                                if (banned) return;
+                                const [u, col] = FAKE_USERS[Math.floor(Math.random() * FAKE_USERS.length)];
+                                addChatMsg(u, col, String(m));
+                                // Streamer occasionally responds directly to other viewers in chat
+                                if (idx === aiMsgs.length - 1 && Math.random() < 0.35 && !banned) {
+                                    setTimeout(() => {
+                                        if (banned) return;
+                                        const replyLines = [
+                                            `@${u} facts honestly`,
+                                            `@${u} wait you actually see that too?`,
+                                            `@${u} chill bro I'm locked in`,
+                                            `@${u} thank you, finally someone normal in chat`
+                                        ];
+                                        const sReply = replyLines[Math.floor(Math.random() * replyLines.length)];
+                                        showSpeech(sReply);
+                                        addChatMsg(s.name, '#c084fc', sReply, false, true);
+                                    }, 1100);
+                                }
+                            }, idx * 1400);
+                        });
+                    } else if (!banned) {
+                        const [u, col] = FAKE_USERS[Math.floor(Math.random() * FAKE_USERS.length)];
+                        addChatMsg(u, col, AMBIENT_CHAT[Math.floor(Math.random() * AMBIENT_CHAT.length)]);
+                    }
+                    aiChatBusy = false;
+                }
+            }, 6500);
+
+            resetStream();
+        };
+    </script>
+</body>
+</html>
